@@ -133,3 +133,7 @@ The public leaderboard uses 1,068 test rows and the private one 2,493. In the co
 - **Validation tracked the leaderboard** (0.951 against 0.954 and 0.958, about 0.83 against 0.831 and 0.823), so the choices made on validation did not visibly overfit.
 - **Remaining weaknesses:** geometry (`G-AREA`), mixed numbers (`F-MIXED`), counting numbers that satisfy a divisibility test (`N-DIVTEST`), and the format of `D-MUL10` answers. Next steps would be more verified data for these skills and preference tuning with `typical_errors` as rejected answers.
 - **Limitations.** Validation has about 10 rows per skill, the ensemble settings were chosen on validation, and the final submissions were selected using leaderboard scores, so reported numbers are slightly optimistic.
+
+
+
+https://huggingface.co/fro0ogggyy/gemma3-4b-ua-math-lora
