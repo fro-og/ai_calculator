@@ -25,6 +25,31 @@ The model solves grade-5 math problems written in Ukrainian, covering arithmetic
 
 ## 3. Baselines
 
+**Setup.** Both models were run in 4-bit with greedy decoding, and all comparisons use the same validation split of 306 problems (80/20 stratified by skill, seed 42). The metric is strict string match, as on Kaggle. In the course's reference runs on the test set, the unmodified models scored 81.1% (Gemma-3-4B-it) and 84.3% (MamayLM).
+
+**Prompting strategies (preliminary, 50 validation rows).** I compared three prompts on a random subset of 50 validation problems (seed 42): a zero-shot prompt that asks for step-by-step reasoning and a final line `Відповідь: <число>`, the same prompt with "solve step by step" added (chain-of-thought), and "first make a plan, then compute" (plan-then-solve). Correctness here is numeric equality, not strict match.
+
+| Strategy | Gemma-3-4B-it | MamayLM-4B |
+|---|---|---|
+| Zero-shot | 80% | 64% |
+| Chain-of-thought | 82% | 62% |
+| Plan-then-solve | 88% | 74% |
+
+With 50 rows, one problem is 2 points and the standard error is about 5-6 points, so these numbers only show a rough ordering, and they can't separate the strategies reliably. The first two prompts barely differ, because the system prompt already asks for step-by-step solutions. The ordering of the models is the opposite of the reference runs (MamayLM was better there). I did not find the cause, which may be the small sample, 4-bit quantization, or answers cut off before the `Відповідь:` line, so I make no claim about which model is better. Few-shot prompting and a full-split evaluation were prepared but not completed, so they are not part of this report.
+
+**Full validation split, structured prompt (strict).** The prompt that the fine-tuned models were later trained on asks for `Розв'язання`, `Вираз` (an arithmetic expression) and `Відповідь`. The base Gemma model on all 306 rows:
+
+| Base Gemma, structured prompt | Value |
+|---|---|
+| Strict, answer field | 0.706 |
+| Right value, format ignored | 0.794 |
+| Right value but wrong format | 8.8% of rows |
+| Expression executed by my code (tool use), value only | 0.641 |
+| No answer | 0.0% |
+
+This is the reference for fine-tuning: the same prompt takes Gemma from 0.706 to 0.899 (answer field) and 0.938 (executed expression) after training, which is the largest single improvement in this report. [Optional: add the MamayLM base row from `metrics_mamay.json`, results → base, if you have it.]
+
+**Errors observed.** The base models make mistakes in multi-digit arithmetic, rounding, decimals and counting divisible numbers, and a part of the loss comes from format alone: 8.8% of the base Gemma answers have the right value in the wrong format (for example a decimal instead of a fraction, as in `D-MUL10`). This is why all later experiments use strict matching and a canonical output format. I did not compute per-skill accuracy or error counts for the prompting baselines.
 
 ## 4. Experiments
 
@@ -39,9 +64,9 @@ The model solves grade-5 math problems written in Ukrainian, covering arithmetic
 
 ### Experiment 2
 
-- **Augmentation (my own pipeline, Qwen2.5-Instruct teacher [TODO: confirm size and quantization]).** Programmatic templates are not allowed, so all new data came from the teacher: half paraphrases of train statements with the numbers and the answer copied unchanged (rejected if the number set differed), and half new problems generated from five same-skill examples in JSON. A new problem was kept only if 4 of 5 independent chain-of-thought solves by the same model agreed with the generated answer. Rows were topped up to about 135 per skill, plus about 100 extra rows for each skill that has fraction answers (`D-MUL10`, `F-MIXED`). Exact duplicates, duplicates of validation, and rows with the same skill and number set were removed. Result: 4,115 rows.
+- **Augmentation (Qwen2.5-Instruct teacher).** Programmatic templates are not allowed, so all new data came from the teacher: half paraphrases of train statements with the numbers and the answer copied unchanged (rejected if the number set differed), and half new problems generated from five same-skill examples in JSON. A new problem was kept only if 4 of 5 independent chain-of-thought solves by the same model agreed with the generated answer. Rows were topped up to about 135 per skill, plus about 100 extra rows for each skill that has fraction answers (`D-MUL10`, `F-MIXED`). Exact duplicates, duplicates of validation, and rows with the same skill and number set were removed. Result: 4,115 rows.
 - **Tuning.** The same QLoRA settings, but the model answers with **only the final number** (`statement → answer`, no solution, no expression), 516 steps (about 3 hours for Gemma), and the loss fell from 1.21 to 0.06.
-- **Ensemble.** The two fresh models are combined by choosing, when they disagree, the answer from the more confident model (sequence log-probability) or from the model that is better on that skill in validation, with a fallback to the best single model if neither ensemble beats it. [TODO: confirm which variant produced the submitted file and its validation score.]
+- **Ensemble.** The two fresh models are combined by choosing, when they disagree, the answer from the more confident model (sequence log-probability) or from the model that is better on that skill in validation, with a fallback to the best single model if neither ensemble beats it. 
 - **Results.** Validation (answer compared by numeric value): Gemma 0.833 (0.827 when re-run), MamayLM 0.797. Leaderboard: **0.831 private / 0.823 public**. This is far below Experiment 1, but it is **not a clean test of the augmentation**: the target format, the prompt, the trainer, the verification method and the scoring all differ. Plausible causes are wrong labels that pass a majority vote of a small quantized model, paraphrases with identical numbers that add no new calculation, and an answer-only target that makes the model do the arithmetic "in its head". The weakest skills (`N-ORDER` 0.25, `N-DIVTEST` 0.33, `WORD-2` 0.33, `N-POWER` 0.38) are the ones where the verification is least reliable.
 
 ### Experiment 3
